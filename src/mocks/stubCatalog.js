@@ -15,6 +15,7 @@ export const STUB_ITEMS = [
     { id: 'a-2', title: 'Monster', type: 'anime', year: 2004, genre: 'Thriller', rating: '8.7' },
     { id: 'a-3', title: 'Cyberpunk: Edgerunners', type: 'anime', year: 2022, genre: 'Sci-Fi', rating: '8.3' },
     { id: 'a-4', title: 'Mushishi', type: 'anime', year: 2005, genre: 'Fantasy', rating: '8.4' },
+    { id: 'a-5', title: 'Naruto', type: 'anime', year: 2002, genre: 'Fantasy', rating: '8.4' }
 ];
 
 export const STUB_RECENTLY_VIEWED = [

@@ -9,10 +9,15 @@ import styles from './App.module.scss';
 const CARD_MIN_WIDTH = 215;
 const GRID_GAP = 16;
 
+function catalogItemsForType(type, itemsById, query, genre) {
+  return stubFilterIds({ type, query })
+      .map((id) => itemsById[id])
+      .filter((item) => item && (genre === 'all' || item.genre === genre));
+}
+
 export default function App() {
-  const [activeView, setActiveView] = useState('catalog'); // 'catalog' | 'watchlist'
+  const [activeView, setActiveView] = useState('home'); // 'home' | 'catalog' | 'watchlist'
   const [activeType, setActiveType] = useState('movie'); // 'movie' | 'series' | 'anime'
-  const [searchQuery, setSearchQuery] = useState('');
   const [watchlistIds, setWatchlistIds] = useState([]);
   const [recentList, setRecentList] = useState(STUB_RECENTLY_VIEWED);
   const [activePreviewItem, setActivePreviewItem] = useState(null);
@@ -90,6 +95,23 @@ export default function App() {
   }, [activeView, activeType, appliedQuery, appliedGenre, watchlistIds, itemsById]);
 
   const visibleRecentItems = recentList.slice(0, visibleRecentCount);
+  const homeSections = useMemo(() => [
+    {
+      type: 'movie',
+      title: 'Фільми',
+      items: catalogItemsForType('movie', itemsById, appliedQuery, appliedGenre),
+    },
+    {
+      type: 'series',
+      title: 'Серіали',
+      items: catalogItemsForType('series', itemsById, appliedQuery, appliedGenre),
+    },
+    {
+      type: 'anime',
+      title: 'Аніме',
+      items: catalogItemsForType('anime', itemsById, appliedQuery, appliedGenre),
+    },
+  ], [itemsById, appliedQuery, appliedGenre]);
 
   return (
       <div className={styles.shell}>
@@ -97,6 +119,7 @@ export default function App() {
             activeView={activeView}
             activeType={activeType}
             watchlistCount={watchlistIds.length}
+            onSelectHome={() => setActiveView('home')}
             onSelectType={handleSelectType}
             onSelectWatchlist={() => setActiveView('watchlist')}
         />
@@ -146,7 +169,7 @@ export default function App() {
             )}
           </header>
 
-          {activeView === 'catalog' && (
+          {activeView === 'home' && (
               <section className={styles.section} aria-label="Нещодавно переглянуті">
                 <h2 className={styles.sectionTitle}>Нещодавно переглянуті</h2>
                 <div
@@ -167,27 +190,64 @@ export default function App() {
               </section>
           )}
 
-          <section className={styles.section} aria-label="Каталог">
-            <h2 className={styles.sectionTitle}>
-              {activeView === 'watchlist' ? 'Мій список' : 'Каталог'}
-            </h2>
+          {activeView === 'home' ? (
+              <>
+                {homeSections.map((section) => (
+                    <section key={section.type} className={styles.section} aria-label={section.title}>
+                      <div className={styles.sectionHeader}>
+                        <h2 className={styles.sectionTitle}>{section.title}</h2>
+                        <button
+                            type="button"
+                            className={styles.seeMoreBtn}
+                            onClick={() => handleSelectType(section.type)}
+                        >
+                          Дивитися ще
+                        </button>
+                      </div>
+                      {section.items.length === 0 ? (
+                          <div className={styles.empty}>Поки немає елементів для відображення.</div>
+                      ) : (
+                          <div
+                              className={styles.homeRow}
+                              style={{ '--home-cols': visibleRecentCount }}
+                          >
+                            {section.items.slice(0, visibleRecentCount).map((item) => (
+                                <MovieCard
+                                    key={item.id}
+                                    item={item}
+                                    isSaved={watchlistIds.includes(item.id)}
+                                    onToggleSave={handleToggleSave}
+                                    onHoverOpen={handleHoverOpen}
+                                />
+                            ))}
+                          </div>
+                      )}
+                    </section>
+                ))}
+              </>
+          ) : (
+              <section className={styles.section} aria-label="Каталог">
+                <h2 className={styles.sectionTitle}>
+                  {activeView === 'watchlist' ? 'Мій список' : 'Каталог'}
+                </h2>
 
-            {catalogItems.length === 0 ? (
-                <div className={styles.empty}>Поки немає елементів для відображення.</div>
-            ) : (
-                <div className={styles.catalogGrid}>
-                  {catalogItems.map((item) => (
-                      <MovieCard
-                          key={item.id}
-                          item={item}
-                          isSaved={watchlistIds.includes(item.id)}
-                          onToggleSave={handleToggleSave}
-                          onHoverOpen={handleHoverOpen}
-                      />
-                  ))}
-                </div>
-            )}
-          </section>
+                {catalogItems.length === 0 ? (
+                    <div className={styles.empty}>Поки немає елементів для відображення.</div>
+                ) : (
+                    <div className={styles.catalogGrid}>
+                      {catalogItems.map((item) => (
+                          <MovieCard
+                              key={item.id}
+                              item={item}
+                              isSaved={watchlistIds.includes(item.id)}
+                              onToggleSave={handleToggleSave}
+                              onHoverOpen={handleHoverOpen}
+                          />
+                      ))}
+                    </div>
+                )}
+              </section>
+          )}
         </main>
 
         <PreviewModal

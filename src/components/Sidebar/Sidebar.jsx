@@ -1,18 +1,26 @@
 import styles from './Sidebar.module.scss';
 
 const TYPE_ITEMS = [
-    { id: 'movie', label: 'Фільм' },
-    { id: 'series', label: 'Серіал' },
+    { id: 'movie', label: 'Фільми' },
+    { id: 'series', label: 'Серіали' },
     { id: 'anime', label: 'Аніме' },
 ];
 
-export function Sidebar({ activeView, activeType, watchlistCount, onSelectType, onSelectWatchlist }) {
+export function Sidebar({ activeView, activeType, watchlistCount, onSelectHome, onSelectType, onSelectWatchlist }) {
     return (
         <aside className={styles.sidebar} aria-label="Навігація">
             <div className={styles.brand}>Watchill</div>
 
+            <button
+                type="button"
+                className={`${styles.navBtn} ${styles.homeBtn} ${activeView === 'home' ? styles.navBtnActive : ''}`}
+                onClick={onSelectHome}
+                aria-current={activeView === 'home' ? 'page' : undefined}
+            >
+                Головна
+            </button>
+
             <nav className={styles.group} aria-label="Тип контенту">
-                <div className={styles.groupTitle}>Каталог</div>
                 <ul className={styles.list}>
                     {TYPE_ITEMS.map((item) => {
                         const isActive = activeView === 'catalog' && activeType === item.id;

@@ -35,6 +35,35 @@
   font-weight: 600;
 }
 
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.seeMoreBtn {
+  @include focus-ring;
+  border: 0;
+  padding: 6px 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--text-primary);
+  }
+}
+
+.homeRow {
+  display: grid;
+  grid-template-columns: repeat(var(--home-cols, 4), minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+}
+
 .recentRow {
   display: grid;
   grid-template-columns: repeat(var(--recent-cols, 4), minmax(0, 1fr));
