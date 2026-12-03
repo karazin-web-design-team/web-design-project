@@ -1,92 +1,201 @@
-import styles from './App.module.scss'
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Sidebar } from './components/Sidebar/Sidebar';
+import { SearchBar } from './components/SearchBar/SearchBar';
+import { MovieCard } from './components/MovieCard/MovieCard';
+import { PreviewModal } from './components/PreviewModal/PreviewModal';
+import { STUB_ITEMS, STUB_RECENTLY_VIEWED, stubFilterIds } from './mocks/stubCatalog';
+import styles from './App.module.scss';
 
-const movies = [
-  {
-    id: 1,
-    title: 'Interstellar',
-    genre: 'Sci-Fi · Adventure',
-    symbol: 'I',
-  },
-  {
-    id: 2,
-    title: 'The Grand Budapest Hotel',
-    genre: 'Comedy · Drama',
-    symbol: 'G',
-  },
-  {
-    id: 3,
-    title: 'Dune',
-    genre: 'Sci-Fi · Adventure',
-    symbol: 'D',
-  },
-]
+const CARD_MIN_WIDTH = 215;
+const GRID_GAP = 16;
 
-function App() {
+export default function App() {
+  const [activeView, setActiveView] = useState('catalog'); // 'catalog' | 'watchlist'
+  const [activeType, setActiveType] = useState('movie'); // 'movie' | 'series' | 'anime'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [watchlistIds, setWatchlistIds] = useState([]);
+  const [recentList, setRecentList] = useState(STUB_RECENTLY_VIEWED);
+  const [activePreviewItem, setActivePreviewItem] = useState(null);
+  const [visibleRecentCount, setVisibleRecentCount] = useState(4);
+  const [draftQuery, setDraftQuery] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
+  const recentRowRef = useRef(null);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [draftGenre, setDraftGenre] = useState('all');
+  const [appliedGenre, setAppliedGenre] = useState('all');
+
+  const hasPendingChanges =
+      draftQuery.trim() !== appliedQuery.trim() || draftGenre !== appliedGenre;
+
+  const handleApplySearchAndFilters = () => {
+    setAppliedQuery(draftQuery.trim());
+    setAppliedGenre(draftGenre);
+    if (activeView !== 'catalog') {
+      setActiveView('catalog');
+    }
+  };
+
+
+  useEffect(() => {
+    const el = recentRowRef.current;
+    if (!el) return;
+
+    const updateCount = () => {
+      const width = el.clientWidth;
+      if (!width) return;
+      const count = Math.max(1, Math.floor((width + GRID_GAP) / (CARD_MIN_WIDTH + GRID_GAP)));
+      setVisibleRecentCount(count);
+    };
+
+    updateCount();
+    const observer = new ResizeObserver(updateCount);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeView]);
+
+  const handleSelectType = (type) => {
+    setActiveView('catalog');
+    setActiveType(type);
+  };
+
+  const handleToggleSave = (id) => {
+    setWatchlistIds((prev) =>
+        prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id]
+    );
+  };
+
+  const handleHoverOpen = (item) => {
+    setActivePreviewItem(item);
+    setRecentList((prev) => [item, ...prev.filter((entry) => entry.id !== item.id)]);
+  };
+
+  const itemsById = useMemo(
+      () => Object.fromEntries(STUB_ITEMS.map((item) => [item.id, item])),
+      []
+  );
+
+  const catalogItems = useMemo(() => {
+    if (activeView === 'watchlist') {
+      return watchlistIds.map((id) => itemsById[id]).filter(Boolean);
+    }
+
+    const ids = stubFilterIds({ type: activeType, query: appliedQuery });
+    return ids
+        .map((id) => itemsById[id])
+        .filter((item) => {
+          if (!item) return false;
+          if (appliedGenre !== 'all' && item.genre !== appliedGenre) return false;
+          return true;
+        });
+  }, [activeView, activeType, appliedQuery, appliedGenre, watchlistIds, itemsById]);
+
+  const visibleRecentItems = recentList.slice(0, visibleRecentCount);
+
   return (
-    <main className={styles.page}>
-      <div className={styles.container}>
-        <header className={styles.header}>
-          <div className={styles.logo}>
-            CINE<span>MA</span>
-          </div>
+      <div className={styles.shell}>
+        <Sidebar
+            activeView={activeView}
+            activeType={activeType}
+            watchlistCount={watchlistIds.length}
+            onSelectType={handleSelectType}
+            onSelectWatchlist={() => setActiveView('watchlist')}
+        />
 
-          <nav className={styles.navigation}>
-            <a href="#home">Home</a>
-            <a href="#movies">Movies</a>
-            <a href="#about">About</a>
-          </nav>
-        </header>
+        <main className={styles.main}>
+          <header className={styles.topArea}>
+            <SearchBar
+                value={draftQuery}
+                onChange={setDraftQuery}
+                onApply={handleApplySearchAndFilters}
+                onToggleFilters={() => setIsFiltersOpen((prev) => !prev)}
+                isFiltersOpen={isFiltersOpen}
+                hasPendingChanges={hasPendingChanges}
+            />
 
-        <section className={styles.hero} id="home">
-          <p className={styles.eyebrow}>Your cinema starts here</p>
+            {isFiltersOpen && (
+                <div className={styles.filtersPanel} role="region" aria-label="Фільтри">
+                  <label className={styles.filterLabel}>
+                    <span>Жанр</span>
+                    <select
+                        className={styles.filterSelect}
+                        value={draftGenre}
+                        onChange={(e) => setDraftGenre(e.target.value)}
+                    >
+                      <option value="all">Усі жанри</option>
+                      <option value="Sci-Fi">Sci-Fi</option>
+                      <option value="Drama">Drama</option>
+                      <option value="Thriller">Thriller</option>
+                      <option value="Fantasy">Fantasy</option>
+                      <option value="Mystery">Mystery</option>
+                    </select>
+                  </label>
 
-          <h1 className={styles.title}>
-            Discover your next favorite movie
-          </h1>
+                  <button
+                      type="button"
+                      className={styles.resetFiltersBtn}
+                      onClick={() => {
+                        setDraftGenre('all');
+                        setAppliedGenre('all');
+                        setDraftQuery('');
+                        setAppliedQuery('');
+                      }}
+                  >
+                    Скинути
+                  </button>
+                </div>
+            )}
+          </header>
 
-          <p className={styles.description}>
-            Explore movies, discover new stories and find something
-            worth watching tonight.
-          </p>
-
-          <a href="#movies" className={styles.button}>
-            Explore movies
-          </a>
-        </section>
-
-        <section id="movies">
-          <h2 className={styles.sectionTitle}>Popular movies</h2>
-
-          <div className={styles.movieGrid}>
-            {movies.map((movie) => (
-              <article className={styles.movieCard} key={movie.id}>
+          {activeView === 'catalog' && (
+              <section className={styles.section} aria-label="Нещодавно переглянуті">
+                <h2 className={styles.sectionTitle}>Нещодавно переглянуті</h2>
                 <div
-                  className={`${styles.moviePoster} ${
-                    movie.id === 2
-                      ? styles.moviePosterHotel
-                      : movie.id === 3
-                        ? styles.moviePosterDune
-                        : ''
-                  }`}
+                    className={styles.recentRow}
+                    ref={recentRowRef}
+                    style={{ '--recent-cols': visibleRecentCount }}
                 >
-                  <span>{movie.symbol}</span>
+                  {visibleRecentItems.map((item) => (
+                      <MovieCard
+                          key={item.id}
+                          item={item}
+                          isSaved={watchlistIds.includes(item.id)}
+                          onToggleSave={handleToggleSave}
+                          onHoverOpen={handleHoverOpen}
+                      />
+                  ))}
                 </div>
+              </section>
+          )}
 
-                <div className={styles.movieInfo}>
-                  <h3>{movie.title}</h3>
-                  <p>{movie.genre}</p>
+          <section className={styles.section} aria-label="Каталог">
+            <h2 className={styles.sectionTitle}>
+              {activeView === 'watchlist' ? 'Мій список' : 'Каталог'}
+            </h2>
+
+            {catalogItems.length === 0 ? (
+                <div className={styles.empty}>Поки немає елементів для відображення.</div>
+            ) : (
+                <div className={styles.catalogGrid}>
+                  {catalogItems.map((item) => (
+                      <MovieCard
+                          key={item.id}
+                          item={item}
+                          isSaved={watchlistIds.includes(item.id)}
+                          onToggleSave={handleToggleSave}
+                          onHoverOpen={handleHoverOpen}
+                      />
+                  ))}
                 </div>
-              </article>
-            ))}
-          </div>
-        </section>
+            )}
+          </section>
+        </main>
 
-        <footer className={styles.footer} id="about">
-          <p>© 2026 Cinema. Demo interface.</p>
-        </footer>
+        <PreviewModal
+            item={activePreviewItem}
+            isSaved={activePreviewItem ? watchlistIds.includes(activePreviewItem.id) : false}
+            onClose={() => setActivePreviewItem(null)}
+            onToggleSave={handleToggleSave}
+        />
       </div>
-    </main>
-  )
+  );
 }
-
-export default App
