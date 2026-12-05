@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { formatRating } from '../../search/catalog.js';
+import { TYPE_LABELS } from '../../search/config.js';
 import styles from './PreviewModal.module.scss';
 
 export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
@@ -16,6 +18,8 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
     }, [item, onClose]);
 
     if (!item) return null;
+
+    const ratingLabel = formatRating(item.rating);
 
     return (
         <div
@@ -46,10 +50,10 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
                     </h2>
 
                     <div className={styles.meta}>
-                        <span className={styles.rating}>★ {item.rating}</span>
-                        <span>{item.year}</span>
-                        <span>{item.genre}</span>
-                        <span className={styles.typeTag}>{item.type}</span>
+                        {ratingLabel && <span className={styles.rating}>★ {ratingLabel}</span>}
+                        {item.year ? <span>{item.year}</span> : null}
+                        {item.genre ? <span>{item.genre}</span> : null}
+                        <span className={styles.typeTag}>{TYPE_LABELS[item.type] ?? item.type}</span>
                     </div>
 
                     <p className={styles.description}>
@@ -70,4 +74,4 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
             </div>
         </div>
     );
-}
+}

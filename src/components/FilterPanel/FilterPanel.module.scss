@@ -1,0 +1,189 @@
+@use '../../styles/tokens' as *;
+
+.panel {
+  @include glass-panel(var(--glass-modal), 20px, var(--border-strong));
+  width: 100%;
+  margin-top: 10px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+// fieldset без браузерної рамки
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fieldsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 24px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+// ---------- Тип ----------
+
+.toggle {
+  @include focus-ring;
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.18s ease, border-color 0.18s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.toggleActive {
+  background: var(--accent-red-soft);
+  border-color: rgba(229, 9, 20, 0.45);
+}
+
+// ---------- Жанри (нативні чекбокси зі стилізованою «пігулкою») ----------
+
+.chip {
+  position: relative;
+  display: inline-flex;
+}
+
+.chipInput {
+  @include visually-hidden;
+}
+
+.chipLabel {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.18s ease, border-color 0.18s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.chipInput:checked + .chipLabel {
+  background: var(--accent-red-soft);
+  border-color: rgba(229, 9, 20, 0.45);
+}
+
+.chipInput:focus-visible + .chipLabel {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+// ---------- Рік / Оцінка ----------
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.input {
+  @include focus-ring;
+  width: 110px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: rgba(12, 16, 26, 0.85);
+  color: var(--text-primary);
+  font-size: 14px;
+
+  &::placeholder {
+    color: var(--text-secondary);
+  }
+}
+
+// ---------- Кнопки ----------
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.resetBtn,
+.applyBtn {
+  @include focus-ring;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.resetBtn {
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+
+  &:hover {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+  }
+}
+
+.applyBtn {
+  border: 1px solid var(--accent-red);
+  background: var(--accent-red);
+  color: var(--text-primary);
+
+  &:hover {
+    filter: brightness(1.1);
+  }
+}
+
+@media (max-width: 640px) {
+  .panel {
+    padding: 12px;
+  }
+
+  .actions > * {
+    flex: 1;
+  }
+}

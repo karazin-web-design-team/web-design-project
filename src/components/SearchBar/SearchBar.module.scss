@@ -1,6 +1,7 @@
 @use '../../styles/tokens' as *;
 
 .wrapper {
+  position: relative;
   width: 100%;
   max-width: 740px;
   margin: 0 auto;
@@ -20,6 +21,32 @@
   font-size: 16px;
   line-height: 1;
   flex-shrink: 0;
+  width: 16px;
+  text-align: center;
+}
+
+// Індикатор debounce: крутиться, поки користувач набирає текст
+.spinner {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: var(--accent-gold);
+  animation: spin 0.7s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+// prefers-reduced-motion: без обертання, лишається статичне «кільце»
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 
 .input {
@@ -82,18 +109,92 @@
   border-color: var(--accent-red);
 }
 
+// ---------- Випадаючі підказки ----------
+
+.dropdown {
+  @include glass-panel(var(--glass-modal), 20px, var(--border-strong));
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  border-radius: var(--radius-md);
+  padding: 6px;
+  overflow: hidden;
+}
+
+.note {
+  margin: 0;
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px; // комфортна область натискання на тач-екранах
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.optionActive {
+  background: rgba(255, 255, 255, 0.1);
+  outline: 1px solid var(--border-strong);
+}
+
+.optionTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.optionMeta {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.empty {
+  margin: 0;
+  padding: 14px 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.srOnly {
+  @include visually-hidden;
+}
+
 @media (max-width: 640px) {
   .bar {
     flex-wrap: wrap;
     padding: 8px;
   }
 
+  // іконка/спінер і поле лишаються в першому рядку, кнопки переносяться у другий
   .input {
-    flex-basis: 100%;
+    flex: 1 1 calc(100% - 32px);
   }
 
   .secondaryBtn,
   .applyBtn {
     flex: 1;
+    min-height: 40px;
   }
 }
