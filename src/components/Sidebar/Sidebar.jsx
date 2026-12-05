@@ -1,10 +1,5 @@
+import { TYPE_OPTIONS } from '../../search/config.js';
 import styles from './Sidebar.module.scss';
-
-const TYPE_ITEMS = [
-    { id: 'movie', label: 'Фільми' },
-    { id: 'series', label: 'Серіали' },
-    { id: 'anime', label: 'Аніме' },
-];
 
 export function Sidebar({ activeView, activeType, watchlistCount, onSelectHome, onSelectType, onSelectWatchlist }) {
     return (
@@ -22,7 +17,7 @@ export function Sidebar({ activeView, activeType, watchlistCount, onSelectHome, 
 
             <nav className={styles.group} aria-label="Тип контенту">
                 <ul className={styles.list}>
-                    {TYPE_ITEMS.map((item) => {
+                    {TYPE_OPTIONS.map((item) => {
                         const isActive = activeView === 'catalog' && activeType === item.id;
                         return (
                             <li key={item.id}>
@@ -54,4 +49,4 @@ export function Sidebar({ activeView, activeType, watchlistCount, onSelectHome, 
             </div>
         </aside>
     );
-}
+}

@@ -27,15 +27,4 @@ export const STUB_RECENTLY_VIEWED = [
     STUB_ITEMS[7],
 ];
 
-
-export function stubFilterIds({ type = 'movie', query = '' }) {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return STUB_ITEMS
-        .filter((item) => {
-            const matchesType = type === 'all' ? true : item.type === type;
-            const matchesQuery = !normalizedQuery || item.title.toLowerCase().includes(normalizedQuery);
-            return matchesType && matchesQuery;
-        })
-        .map((item) => item.id);
-}
+// Пошук і фільтрація більше не живуть у моках: див. search/query.js (filterIds).
