@@ -1,261 +1,391 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { SearchBar } from './components/SearchBar/SearchBar';
 import { MovieCard } from './components/MovieCard/MovieCard';
 import { PreviewModal } from './components/PreviewModal/PreviewModal';
-import { STUB_ITEMS, STUB_RECENTLY_VIEWED, stubFilterIds } from './mocks/stubCatalog';
+import { FilterPanel } from './components/FilterPanel/FilterPanel.jsx';
+import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary.jsx';
+import { CatalogSkeleton, EmptyState, ErrorState } from './components/ResultsState/ResultsState.jsx';
+import { useCatalog } from './hooks/useCatalog.js';
+import { useCatalogFilters, useCatalogResults } from './hooks/useCatalogFilters.js';
+import { CatalogError } from './search/catalog.js';
+import { HOME_ROW_LIMIT, PAGE_SIZE, TYPE_OPTIONS } from './search/config.js';
+import { createJsonLoader } from './search/loaders.js';
+import { safeFilterIds } from './search/query.js';
 import styles from './App.module.scss';
+
+// Каталог лежить у public/data/catalog.json і вантажиться окремим запитом (він не потрапляє в JS-бандл).
+// BASE_URL враховує налаштування `base` у vite.config. Завантажувач оголошено на рівні модуля — це важливо.
+const catalogLoader = createJsonLoader(`${import.meta.env.BASE_URL}data/catalog.json`);
+
+const formatCount = (value) => value.toLocaleString('uk-UA');
 
 const CARD_MIN_WIDTH = 215;
 const GRID_GAP = 16;
 
-function catalogItemsForType(type, itemsById, query, genre) {
-  return stubFilterIds({ type, query })
-      .map((id) => itemsById[id])
-      .filter((item) => item && (genre === 'all' || item.genre === genre));
+/** Пояснення для користувача, коли показано не точні збіги (толерантність пошуку має бути прозорою). */
+function describeSearchStrategy({ strategy, effectiveQuery }, query) {
+    if (!query) return '';
+    if (strategy === 'fuzzy') return `Точних збігів немає — показано схожі назви для «${query}».`;
+    if (strategy === 'layout') return `Показано результати для «${effectiveQuery}» (запит набрано в іншій розкладці).`;
+    return '';
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState('home'); // 'home' | 'catalog' | 'watchlist'
-  const [activeType, setActiveType] = useState('movie'); // 'movie' | 'series' | 'anime'
-  const [watchlistIds, setWatchlistIds] = useState([]);
-  const [recentList, setRecentList] = useState(STUB_RECENTLY_VIEWED);
-  const [activePreviewItem, setActivePreviewItem] = useState(null);
-  const [visibleRecentCount, setVisibleRecentCount] = useState(4);
-  const [draftQuery, setDraftQuery] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
-  const recentRowRef = useRef(null);
-  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
-  const [draftGenre, setDraftGenre] = useState('all');
-  const [appliedGenre, setAppliedGenre] = useState('all');
+    const { status, catalog, error: loadError, reload } = useCatalog(catalogLoader);
+    const isReady = status === 'ready';
 
-  const hasPendingChanges =
-      draftQuery.trim() !== appliedQuery.trim() || draftGenre !== appliedGenre;
+    const {
+        applied,
+        draft,
+        queryDraft,
+        notice,
+        hasPendingChanges,
+        selectType,
+        editDraft,
+        setQuery,
+        apply,
+        reset,
+    } = useCatalogFilters();
 
-  const handleApplySearchAndFilters = () => {
-    setAppliedQuery(draftQuery.trim());
-    setAppliedGenre(draftGenre);
-    if (activeView !== 'catalog') {
-      setActiveView('catalog');
-    }
-  };
+    const [activeView, setActiveView] = useState('home'); // 'home' | 'catalog' | 'watchlist'
+    const [watchlistIds, setWatchlistIds] = useState([]);
+    // «Нещодавно переглянуті» зберігаємо як id і щоразу дістаємо з каталогу: якщо тайтл зник із JSON, він просто не показується.
+    // Стартує порожнім: демо-id із моків у справжньому каталозі вказували б на випадкові фільми (збереження — US-6).
+    const [recentIds, setRecentIds] = useState([]);
+    const [activePreviewItem, setActivePreviewItem] = useState(null);
+    const [columns, setColumns] = useState(4); // скільки карток вміщується в рядок головної
+    const [page, setPage] = useState({ key: null, count: PAGE_SIZE }); // пагінація каталогу
+    const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
+    const homeRef = useRef(null);
+    const filtersButtonRef = useRef(null);
+    const filtersPanelId = useId();
 
-  useEffect(() => {
-    const el = recentRowRef.current;
-    if (!el) return;
+    /* ---------------------------- похідні дані ---------------------------- */
 
-    const updateCount = () => {
-      const width = el.clientWidth;
-      if (!width) return;
-      const count = Math.max(1, Math.floor((width + GRID_GAP) / (CARD_MIN_WIDTH + GRID_GAP)));
-      setVisibleRecentCount(count);
+    // Відбір рахуємо лише коли він потрібен (вид «Каталог»); на головній секції рахуються окремо нижче.
+    const results = useCatalogResults(applied, isReady && activeView === 'catalog' ? catalog : null);
+    const watchlistSet = useMemo(() => new Set(watchlistIds), [watchlistIds]);
+
+    const toItems = useCallback(
+        (ids) => ids.map((id) => catalog?.byId.get(id)).filter(Boolean),
+        [catalog]
+    );
+
+    // Каталог показується порціями (PAGE_SIZE): у DOM лише видимі картки, навіть якщо знайдено 100+ тисяч.
+    // Лічильник прив'язаний до `applied`: будь-яке застосування фільтрів починає з першої сторінки.
+    const isWatchlist = activeView === 'watchlist';
+    const pageKey = isWatchlist ? 'watchlist' : applied;
+    const visibleCount = page.key === pageKey ? page.count : PAGE_SIZE;
+
+    const sourceIds = useMemo(() => {
+        if (!isReady) return [];
+        return isWatchlist ? watchlistIds.filter((id) => catalog.byId.has(id)) : results.ids;
+    }, [isReady, isWatchlist, watchlistIds, results.ids, catalog]);
+
+    const totalCount = sourceIds.length;
+    const catalogItems = useMemo(
+        () => toItems(sourceIds.slice(0, visibleCount)),
+        [sourceIds, visibleCount, toItems]
+    );
+
+    const recentItems = useMemo(() => (isReady ? toItems(recentIds) : []), [isReady, recentIds, toItems]);
+    const visibleRecentItems = recentItems.slice(0, columns);
+
+    // Головна: кожна секція — це та сама filterIds, але з типом секції поверх застосованих фільтрів.
+    // limit: з 110 тисяч фільмів на головній потрібні лише перші картки рядка.
+    const homeSections = useMemo(() => {
+        if (!isReady || activeView !== 'home') return [];
+        return TYPE_OPTIONS.map((option) => ({
+            type: option.id,
+            title: option.label,
+            items: toItems(safeFilterIds({ ...applied, type: option.id }, catalog, HOME_ROW_LIMIT)),
+        }));
+    }, [isReady, activeView, catalog, applied, toItems]);
+
+    // Порожній каталог: підказуємо, в яких інших розділах за цими ж умовами щось є.
+    const crossTypeHints = useMemo(() => {
+        if (!isReady || activeView !== 'catalog' || results.error || results.ids.length > 0) return [];
+        if (applied.type === null) return [];
+        return TYPE_OPTIONS.filter((option) => option.id !== applied.type)
+            .map((option) => ({
+                id: option.id,
+                label: option.label,
+                count: safeFilterIds({ ...applied, type: option.id }, catalog).length,
+            }))
+            .filter((hint) => hint.count > 0);
+    }, [isReady, activeView, results.error, results.ids, applied, catalog]);
+
+    const searchNote =
+        activeView === 'catalog' && results.ids.length > 0
+            ? describeSearchStrategy(results, applied.query)
+            : '';
+
+    /* -------------------------------- ефекти ------------------------------- */
+
+    // Скільки карток вміщується в один рядок головної. Міряємо весь блок головної (а не секцію
+    // «Нещодавно переглянуті», яка може бути порожньою). isReady у залежностях: поки каталог
+    // вантажиться, блоку в DOM немає і ref порожній.
+    useEffect(() => {
+        const element = homeRef.current;
+        if (!element) return undefined;
+
+        const updateCount = () => {
+            const width = element.clientWidth;
+            if (!width) return;
+            const count = Math.max(1, Math.floor((width + GRID_GAP) / (CARD_MIN_WIDTH + GRID_GAP)));
+            setColumns(count);
+        };
+
+        updateCount();
+        if (typeof ResizeObserver === 'undefined') {
+            window.addEventListener('resize', updateCount);
+            return () => window.removeEventListener('resize', updateCount);
+        }
+        const observer = new ResizeObserver(updateCount);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [activeView, isReady]);
+
+    /* ------------------------------- обробники ------------------------------ */
+
+    // US-3: Apply / Enter — застосувати, закрити плашку, показати каталог.
+    const handleApply = useCallback(
+        (source) => {
+            apply();
+            setIsFiltersOpen(false);
+            setActiveView('catalog');
+            // кнопка Apply у плашці зникає з DOM — повертаємо фокус на «Фільтри», щоб він не загубився
+            if (source === 'panel') requestAnimationFrame(() => filtersButtonRef.current?.focus());
+        },
+        [apply]
+    );
+
+    const handleCloseFilters = useCallback(() => {
+        setIsFiltersOpen(false);
+        filtersButtonRef.current?.focus();
+    }, []);
+
+    // BR-2: клік у лівому меню → тип підставляється у фільтри й одразу перемальовується каталог.
+    const handleSelectType = (type) => {
+        selectType(type);
+        setActiveView('catalog');
     };
 
-    updateCount();
-    const observer = new ResizeObserver(updateCount);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [activeView]);
+    const handleShowMore = () => setPage({ key: pageKey, count: visibleCount + PAGE_SIZE });
 
-  const handleSelectType = (type) => {
-    setActiveView('catalog');
-    setActiveType(type);
-  };
+    const handleReset = () => {
+        reset();
+        setActiveView('catalog');
+    };
 
-  const handleToggleSave = (id) => {
-    setWatchlistIds((prev) =>
-        prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id]
-    );
-  };
+    // Обробники стабільні (useCallback), інакше React.memo у MovieCard не спрацює.
+    const handleToggleSave = useCallback((id) => {
+        setWatchlistIds((prev) =>
+            prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id]
+        );
+    }, []);
 
-  const handleHoverOpen = (item) => {
-    setActivePreviewItem(item);
-    setRecentList((prev) => [item, ...prev.filter((entry) => entry.id !== item.id)]);
-  };
+    // Відкриття тайтлу (наведення на картку АБО клік по підказці пошуку).
+    // Поки повної картки (MovieDetails, US-4) немає, відкриваємо наявне превью.
+    const handleOpenItem = useCallback((item) => {
+        setActivePreviewItem(item);
+        setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)]);
+    }, []);
 
-  const itemsById = useMemo(
-      () => Object.fromEntries(STUB_ITEMS.map((item) => [item.id, item])),
-      []
-  );
+    /* -------------------------------- рендер -------------------------------- */
 
-  const catalogItems = useMemo(() => {
-    if (activeView === 'watchlist') {
-      return watchlistIds.map((id) => itemsById[id]).filter(Boolean);
-    }
-
-    const ids = stubFilterIds({ type: activeType, query: appliedQuery });
-    return ids
-        .map((id) => itemsById[id])
-        .filter((item) => {
-          if (!item) return false;
-          if (appliedGenre !== 'all' && item.genre !== appliedGenre) return false;
-          return true;
-        });
-  }, [activeView, activeType, appliedQuery, appliedGenre, watchlistIds, itemsById]);
-
-  const visibleRecentItems = recentList.slice(0, visibleRecentCount);
-  const homeSections = useMemo(() => [
-    {
-      type: 'movie',
-      title: 'Фільми',
-      items: catalogItemsForType('movie', itemsById, appliedQuery, appliedGenre),
-    },
-    {
-      type: 'series',
-      title: 'Серіали',
-      items: catalogItemsForType('series', itemsById, appliedQuery, appliedGenre),
-    },
-    {
-      type: 'anime',
-      title: 'Аніме',
-      items: catalogItemsForType('anime', itemsById, appliedQuery, appliedGenre),
-    },
-  ], [itemsById, appliedQuery, appliedGenre]);
-
-  return (
-      <div className={styles.shell}>
-        <Sidebar
-            activeView={activeView}
-            activeType={activeType}
-            watchlistCount={watchlistIds.length}
-            onSelectHome={() => setActiveView('home')}
-            onSelectType={handleSelectType}
-            onSelectWatchlist={() => setActiveView('watchlist')}
+    const renderCard = (item) => (
+        <MovieCard
+            key={item.id}
+            item={item}
+            isSaved={watchlistSet.has(item.id)}
+            onToggleSave={handleToggleSave}
+            onHoverOpen={handleOpenItem}
         />
+    );
 
-        <main className={styles.main}>
-          <header className={styles.topArea}>
-            <SearchBar
-                value={draftQuery}
-                onChange={setDraftQuery}
-                onApply={handleApplySearchAndFilters}
-                onToggleFilters={() => setIsFiltersOpen((prev) => !prev)}
-                isFiltersOpen={isFiltersOpen}
-                hasPendingChanges={hasPendingChanges}
-            />
-
-            {isFiltersOpen && (
-                <div className={styles.filtersPanel} role="region" aria-label="Фільтри">
-                  <label className={styles.filterLabel}>
-                    <span>Жанр</span>
-                    <select
-                        className={styles.filterSelect}
-                        value={draftGenre}
-                        onChange={(e) => setDraftGenre(e.target.value)}
-                    >
-                      <option value="all">Усі жанри</option>
-                      <option value="Sci-Fi">Sci-Fi</option>
-                      <option value="Drama">Drama</option>
-                      <option value="Thriller">Thriller</option>
-                      <option value="Fantasy">Fantasy</option>
-                      <option value="Mystery">Mystery</option>
-                    </select>
-                  </label>
-
-                  <button
-                      type="button"
-                      className={styles.resetFiltersBtn}
-                      onClick={() => {
-                        setDraftGenre('all');
-                        setAppliedGenre('all');
-                        setDraftQuery('');
-                        setAppliedQuery('');
-                      }}
-                  >
-                    Скинути
-                  </button>
-                </div>
+    const renderHome = () => (
+        <div className={styles.homeStack} ref={homeRef}>
+            {visibleRecentItems.length > 0 && (
+                <section className={styles.section} aria-label="Нещодавно переглянуті">
+                    <h2 className={styles.sectionTitle}>Нещодавно переглянуті</h2>
+                    <div className={styles.recentRow} style={{ '--recent-cols': columns }}>
+                        {visibleRecentItems.map(renderCard)}
+                    </div>
+                </section>
             )}
-          </header>
 
-          {activeView === 'home' && (
-              <section className={styles.section} aria-label="Нещодавно переглянуті">
-                <h2 className={styles.sectionTitle}>Нещодавно переглянуті</h2>
-                <div
-                    className={styles.recentRow}
-                    ref={recentRowRef}
-                    style={{ '--recent-cols': visibleRecentCount }}
-                >
-                  {visibleRecentItems.map((item) => (
-                      <MovieCard
-                          key={item.id}
-                          item={item}
-                          isSaved={watchlistIds.includes(item.id)}
-                          onToggleSave={handleToggleSave}
-                          onHoverOpen={handleHoverOpen}
-                      />
-                  ))}
-                </div>
-              </section>
-          )}
-
-          {activeView === 'home' ? (
-              <>
-                {homeSections.map((section) => (
-                    <section key={section.type} className={styles.section} aria-label={section.title}>
-                      <div className={styles.sectionHeader}>
+            {homeSections.map((section) => (
+                <section key={section.type} className={styles.section} aria-label={section.title}>
+                    <div className={styles.sectionHeader}>
                         <h2 className={styles.sectionTitle}>{section.title}</h2>
                         <button
                             type="button"
                             className={styles.seeMoreBtn}
                             onClick={() => handleSelectType(section.type)}
                         >
-                          Дивитися ще
+                            Дивитися ще
                         </button>
-                      </div>
-                      {section.items.length === 0 ? (
-                          <div className={styles.empty}>Поки немає елементів для відображення.</div>
-                      ) : (
-                          <div
-                              className={styles.homeRow}
-                              style={{ '--home-cols': visibleRecentCount }}
-                          >
-                            {section.items.slice(0, visibleRecentCount).map((item) => (
-                                <MovieCard
-                                    key={item.id}
-                                    item={item}
-                                    isSaved={watchlistIds.includes(item.id)}
-                                    onToggleSave={handleToggleSave}
-                                    onHoverOpen={handleHoverOpen}
-                                />
-                            ))}
-                          </div>
-                      )}
-                    </section>
-                ))}
-              </>
-          ) : (
-              <section className={styles.section} aria-label="Каталог">
-                <h2 className={styles.sectionTitle}>
-                  {activeView === 'watchlist' ? 'Мій список' : 'Каталог'}
-                </h2>
-
-                {catalogItems.length === 0 ? (
-                    <div className={styles.empty}>Поки немає елементів для відображення.</div>
-                ) : (
-                    <div className={styles.catalogGrid}>
-                      {catalogItems.map((item) => (
-                          <MovieCard
-                              key={item.id}
-                              item={item}
-                              isSaved={watchlistIds.includes(item.id)}
-                              onToggleSave={handleToggleSave}
-                              onHoverOpen={handleHoverOpen}
-                          />
-                      ))}
                     </div>
-                )}
-              </section>
-          )}
-        </main>
+                    {section.items.length === 0 ? (
+                        <div className={styles.empty}>Поки немає елементів для відображення.</div>
+                    ) : (
+                        <div className={styles.homeRow} style={{ '--home-cols': columns }}>
+                            {section.items.slice(0, columns).map(renderCard)}
+                        </div>
+                    )}
+                </section>
+            ))}
+        </div>
+    );
 
-        <PreviewModal
-            item={activePreviewItem}
-            isSaved={activePreviewItem ? watchlistIds.includes(activePreviewItem.id) : false}
-            onClose={() => setActivePreviewItem(null)}
-            onToggleSave={handleToggleSave}
-        />
-      </div>
-  );
+    const renderCatalog = () => {
+        const typeLabel = TYPE_OPTIONS.find((option) => option.id === applied.type)?.label ?? 'усі типи';
+
+        let body;
+        if (!isWatchlist && results.error) {
+            body = (
+                <ErrorState
+                    title="Не вдалося виконати пошук"
+                    message="Сталася помилка під час відбору тайтлів. Спробуйте скинути фільтри."
+                    actionLabel="Скинути фільтри"
+                    onAction={handleReset}
+                />
+            );
+        } else if (totalCount === 0) {
+            body = isWatchlist ? (
+                <div className={styles.empty}>Поки немає елементів для відображення.</div>
+            ) : (
+                <EmptyState
+                    message="За вибраними умовами нічого не знайдено."
+                    hints={crossTypeHints}
+                    onPickHint={handleSelectType}
+                    onReset={handleReset}
+                />
+            );
+        } else {
+            const remaining = totalCount - catalogItems.length;
+            body = (
+                <>
+                    <div className={styles.catalogGrid}>{catalogItems.map(renderCard)}</div>
+                    {remaining > 0 && (
+                        <div className={styles.moreRow}>
+                            <p className={styles.moreInfo}>
+                                Показано {formatCount(catalogItems.length)} з {formatCount(totalCount)}
+                            </p>
+                            <button type="button" className={styles.moreBtn} onClick={handleShowMore}>
+                                Показати ще {formatCount(Math.min(PAGE_SIZE, remaining))}
+                            </button>
+                        </div>
+                    )}
+                </>
+            );
+        }
+
+        return (
+            <section className={styles.section} aria-label="Каталог">
+                <h2 className={styles.sectionTitle}>
+                    {isWatchlist ? 'Мій список' : `Каталог: ${typeLabel}`}
+                    {!(results.error && !isWatchlist) && totalCount > 0 && (
+                        <span className={styles.sectionCount}> · {formatCount(totalCount)}</span>
+                    )}
+                </h2>
+                {body}
+            </section>
+        );
+    };
+
+    let content;
+    if (status === 'loading') {
+        content = <CatalogSkeleton />;
+    } else if (status === 'error') {
+        content = (
+            <ErrorState
+                title="Не вдалося завантажити каталог"
+                message={
+                    loadError instanceof CatalogError
+                        ? loadError.message
+                        : 'Не вдалося прочитати дані каталогу. Перевірте з’єднання та спробуйте ще раз.'
+                }
+                actionLabel="Спробувати ще раз"
+                onAction={reload}
+            />
+        );
+    } else {
+        content = activeView === 'home' ? renderHome() : renderCatalog();
+    }
+
+    return (
+        <div className={styles.shell}>
+            <Sidebar
+                activeView={activeView}
+                activeType={applied.type}
+                watchlistCount={watchlistIds.length}
+                onSelectHome={() => setActiveView('home')}
+                onSelectType={handleSelectType}
+                onSelectWatchlist={() => setActiveView('watchlist')}
+            />
+
+            <main className={styles.main}>
+                <header className={styles.topArea}>
+                    <div className={styles.searchBlock}>
+                        <SearchBar
+                            value={queryDraft}
+                            onChange={setQuery}
+                            onApply={handleApply}
+                            onToggleFilters={() => setIsFiltersOpen((prev) => !prev)}
+                            onSelectSuggestion={handleOpenItem}
+                            catalog={isReady ? catalog : null}
+                            isFiltersOpen={isFiltersOpen}
+                            filtersPanelId={filtersPanelId}
+                            filtersButtonRef={filtersButtonRef}
+                            hasPendingChanges={hasPendingChanges}
+                        />
+
+                        {isFiltersOpen && (
+                            <FilterPanel
+                                id={filtersPanelId}
+                                draft={draft}
+                                genres={catalog?.genres ?? []}
+                                onChange={editDraft}
+                                onApply={handleApply}
+                                onReset={handleReset}
+                                onClose={handleCloseFilters}
+                            />
+                        )}
+                    </div>
+
+                    {/* live-регіон: допоміжні повідомлення читаються скрінрідером */}
+                    <div className={styles.notices} role="status" aria-live="polite">
+                        {notice && <p className={styles.notice}>{notice}</p>}
+                        {searchNote && <p className={styles.notice}>{searchNote}</p>}
+                    </div>
+                </header>
+
+                {/* Помилка рендеру в каталозі не валить застосунок; зміна фільтрів/розділу її скидає */}
+                <ErrorBoundary
+                    resetKeys={[applied, activeView, status]}
+                    fallback={({ reset: resetBoundary }) => (
+                        <ErrorState
+                            title="Не вдалося показати каталог"
+                            message="Під час відображення сталася помилка."
+                            actionLabel="Спробувати ще раз"
+                            onAction={resetBoundary}
+                        />
+                    )}
+                >
+                    {content}
+                </ErrorBoundary>
+            </main>
+
+            <PreviewModal
+                item={activePreviewItem}
+                isSaved={activePreviewItem ? watchlistSet.has(activePreviewItem.id) : false}
+                onClose={() => setActivePreviewItem(null)}
+                onToggleSave={handleToggleSave}
+            />
+        </div>
+    );
 }
