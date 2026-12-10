@@ -28,6 +28,15 @@
   background: linear-gradient(180deg, rgba(28, 36, 56, 0.72) 0%, rgba(11, 14, 23, 0.92) 100%);
 }
 
+.posterImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .posterStub {
   font-size: 10px;
   letter-spacing: 0.12em;
