@@ -1,13 +1,20 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { formatRating } from '../../search/catalog.js';
 import styles from './MovieCard.module.scss';
 
-const HOVER_OPEN_DELAY_MS = 2000;
+const HOVER_OPEN_DELAY_MS = 1500;
 
-// memo: картка перемальовується, лише якщо змінились її дані (item / isSaved / обробники).
-// Без цього кожен символ у полі пошуку перерендерював усі видимі картки.
-export const MovieCard = memo(function MovieCard({ item, isSaved, onToggleSave, onHoverOpen }) {
+export const MovieCard = memo(function MovieCard({
+    item,
+    isSaved,
+    onToggleSave,
+    onPreviewOpen,
+    onSelectDetails,
+}) {
     const hoverTimerRef = useRef(null);
+    const pointerTypeRef = useRef('mouse');
+    const [tappedOnce, setTappedOnce] = useState(false);
+
     const ratingLabel = formatRating(item.rating);
 
     const clearHoverTimer = () => {
@@ -21,33 +28,72 @@ export const MovieCard = memo(function MovieCard({ item, isSaved, onToggleSave, 
         return () => clearHoverTimer();
     }, []);
 
+    useEffect(() => {
+        setTappedOnce(false);
+    }, [item.id]);
+
+    const handlePointerDown = (event) => {
+        pointerTypeRef.current = event.pointerType || 'mouse';
+    };
+
     const handleMouseEnter = () => {
+        if (pointerTypeRef.current !== 'mouse') return;
         clearHoverTimer();
         hoverTimerRef.current = setTimeout(() => {
             hoverTimerRef.current = null;
-            onHoverOpen?.(item);
+            onPreviewOpen?.(item);
         }, HOVER_OPEN_DELAY_MS);
     };
 
     const handleMouseLeave = () => {
         clearHoverTimer();
+        setTappedOnce(false);
+    };
+
+    const handleCardClick = () => {
+        clearHoverTimer();
+
+        // Сенсорне керування: 1-й тап -> центральне превью, 2-й тап -> повна сторінка
+        if (pointerTypeRef.current === 'touch') {
+            if (!tappedOnce) {
+                setTappedOnce(true);
+                onPreviewOpen?.(item);
+                return;
+            }
+            setTappedOnce(false);
+            onSelectDetails?.(item);
+            return;
+        }
+
+        // Десктоп: клік по картці -> повна сторінка тайтлу
+        setTappedOnce(false);
+        onSelectDetails?.(item);
     };
 
     const handleSaveClick = (event) => {
         event.stopPropagation();
         clearHoverTimer();
+        setTappedOnce(false);
         onToggleSave(item.id);
     };
 
     return (
         <article
             className={styles.card}
+            onPointerDown={handlePointerDown}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
+            onClick={handleCardClick}
         >
             <div className={styles.posterBox}>
-                <span className={styles.posterStub}>POSTER ЗАГЛУШКА</span>
-                <span className={styles.posterTitle}>{item.title}</span>
+                {item.poster ? (
+                    <img src={item.poster} alt={item.title} className={styles.posterImg} />
+                ) : (
+                    <>
+                        <span className={styles.posterStub}>POSTER ЗАГЛУШКА</span>
+                        <span className={styles.posterTitle}>{item.title}</span>
+                    </>
+                )}
 
                 <button
                     type="button"
@@ -62,7 +108,6 @@ export const MovieCard = memo(function MovieCard({ item, isSaved, onToggleSave, 
             <div className={styles.meta}>
                 <h3 className={styles.title}>{item.title}</h3>
                 <div className={styles.submeta}>
-                    {/* BR-5: відсутні поля не виводимо (ні null, ні undefined, ні порожніх блоків) */}
                     {ratingLabel && <span className={styles.rating}>★ {ratingLabel}</span>}
                     {item.year ? <span>{item.year}</span> : null}
                     {item.genre ? <span>{item.genre}</span> : null}

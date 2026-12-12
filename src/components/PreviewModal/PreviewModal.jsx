@@ -3,7 +3,17 @@ import { formatRating } from '../../search/catalog.js';
 import { TYPE_LABELS } from '../../search/config.js';
 import styles from './PreviewModal.module.scss';
 
-export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
+function pickText(item, keys) {
+    for (const key of keys) {
+        const value = item?.[key];
+        if (typeof value === 'string' && value.trim()) {
+            return value.trim();
+        }
+    }
+    return '';
+}
+
+export function PreviewModal({ item, isSaved, onClose, onToggleSave, onOpenDetails }) {
     useEffect(() => {
         if (!item) return;
 
@@ -20,6 +30,13 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
     if (!item) return null;
 
     const ratingLabel = formatRating(item.rating);
+    const posterUrl = pickText(item, ['poster', 'posterUrl', 'image', 'img']);
+    const logline = pickText(item, ['logline', 'tagline', 'shortDescription', 'overview', 'description']);
+    const typeLabel = TYPE_LABELS[item.type] ?? item.type;
+
+    const handleDetailsClick = () => {
+        onOpenDetails?.(item);
+    };
 
     return (
         <div
@@ -40,8 +57,14 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
                 </button>
 
                 <div className={styles.poster}>
-                    <span className={styles.posterBadge}>POSTER ЗАГЛУШКА</span>
-                    <span className={styles.posterTitle}>{item.title}</span>
+                    {posterUrl ? (
+                        <img src={posterUrl} alt={item.title} className={styles.posterImg} />
+                    ) : (
+                        <>
+                            <span className={styles.posterBadge}>POSTER ЗАГЛУШКА</span>
+                            <span className={styles.posterTitle}>{item.title}</span>
+                        </>
+                    )}
                 </div>
 
                 <div className={styles.content}>
@@ -53,25 +76,30 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave }) {
                         {ratingLabel && <span className={styles.rating}>★ {ratingLabel}</span>}
                         {item.year ? <span>{item.year}</span> : null}
                         {item.genre ? <span>{item.genre}</span> : null}
-                        <span className={styles.typeTag}>{TYPE_LABELS[item.type] ?? item.type}</span>
+                        {typeLabel ? <span className={styles.typeTag}>{typeLabel}</span> : null}
                     </div>
 
-                    <p className={styles.description}>
-                        Попередній перегляд позиції відкрився автоматично після 2 секунд наведення.
-                        Пізніше сюди підключимо повний опис, тривалість, акторський склад і плеєр/трейлер.
-                    </p>
+                    {logline && <p className={styles.description}>{logline}</p>}
 
                     <div className={styles.actions}>
+                        <button
+                            type="button"
+                            className={styles.detailsBtn}
+                            onClick={handleDetailsClick}
+                        >
+                            Детальніше
+                        </button>
+
                         <button
                             type="button"
                             className={`${styles.saveBtn} ${isSaved ? styles.saveBtnActive : ''}`}
                             onClick={() => onToggleSave(item.id)}
                         >
-                            {isSaved ? '✓ У моєму списку' : '+ Додати до списку'}
+                            {isSaved ? '✓ У списку' : '+ Додати до списку'}
                         </button>
                     </div>
                 </div>
             </div>
         </div>
     );
-}
+}

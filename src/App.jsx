@@ -3,6 +3,7 @@ import { Sidebar } from './components/Sidebar/Sidebar';
 import { SearchBar } from './components/SearchBar/SearchBar';
 import { MovieCard } from './components/MovieCard/MovieCard';
 import { PreviewModal } from './components/PreviewModal/PreviewModal';
+import { MovieDetails } from './components/MovieDetails/MovieDetails';
 import { FilterPanel } from './components/FilterPanel/FilterPanel.jsx';
 import { ErrorBoundary } from './components/ErrorBoundary/ErrorBoundary.jsx';
 import { CatalogSkeleton, EmptyState, ErrorState } from './components/ResultsState/ResultsState.jsx';
@@ -14,8 +15,6 @@ import { createJsonLoader } from './search/loaders.js';
 import { safeFilterIds } from './search/query.js';
 import styles from './App.module.scss';
 
-// Каталог лежить у public/data/catalog.json і вантажиться окремим запитом (він не потрапляє в JS-бандл).
-// BASE_URL враховує налаштування `base` у vite.config. Завантажувач оголошено на рівні модуля — це важливо.
 const catalogLoader = createJsonLoader(`${import.meta.env.BASE_URL}data/catalog.json`);
 
 const formatCount = (value) => value.toLocaleString('uk-UA');
@@ -23,7 +22,6 @@ const formatCount = (value) => value.toLocaleString('uk-UA');
 const CARD_MIN_WIDTH = 215;
 const GRID_GAP = 16;
 
-/** Пояснення для користувача, коли показано не точні збіги (толерантність пошуку має бути прозорою). */
 function describeSearchStrategy({ strategy, effectiveQuery }, query) {
     if (!query) return '';
     if (strategy === 'fuzzy') return `Точних збігів немає — показано схожі назви для «${query}».`;
@@ -49,23 +47,20 @@ export default function App() {
     } = useCatalogFilters();
 
     const [activeView, setActiveView] = useState('home'); // 'home' | 'catalog' | 'watchlist'
+    const [detailsItem, setDetailsItem] = useState(null);
+    const [returnView, setReturnView] = useState('home');
     const [watchlistIds, setWatchlistIds] = useState([]);
-    // «Нещодавно переглянуті» зберігаємо як id і щоразу дістаємо з каталогу: якщо тайтл зник із JSON, він просто не показується.
-    // Стартує порожнім: демо-id із моків у справжньому каталозі вказували б на випадкові фільми (збереження — US-6).
     const [recentIds, setRecentIds] = useState([]);
     const [activePreviewItem, setActivePreviewItem] = useState(null);
-    const [columns, setColumns] = useState(4); // скільки карток вміщується в рядок головної
-    const [page, setPage] = useState({ key: null, count: PAGE_SIZE }); // пагінація каталогу
+    const [columns, setColumns] = useState(4);
+    const [page, setPage] = useState({ key: null, count: PAGE_SIZE });
     const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
     const homeRef = useRef(null);
     const filtersButtonRef = useRef(null);
     const filtersPanelId = useId();
 
-    /* ---------------------------- похідні дані ---------------------------- */
-
-    // Відбір рахуємо лише коли він потрібен (вид «Каталог»); на головній секції рахуються окремо нижче.
-    const results = useCatalogResults(applied, isReady && activeView === 'catalog' ? catalog : null);
+    const results = useCatalogResults(applied, isReady && activeView === 'catalog' && !detailsItem ? catalog : null);
     const watchlistSet = useMemo(() => new Set(watchlistIds), [watchlistIds]);
 
     const toItems = useCallback(
@@ -73,8 +68,6 @@ export default function App() {
         [catalog]
     );
 
-    // Каталог показується порціями (PAGE_SIZE): у DOM лише видимі картки, навіть якщо знайдено 100+ тисяч.
-    // Лічильник прив'язаний до `applied`: будь-яке застосування фільтрів починає з першої сторінки.
     const isWatchlist = activeView === 'watchlist';
     const pageKey = isWatchlist ? 'watchlist' : applied;
     const visibleCount = page.key === pageKey ? page.count : PAGE_SIZE;
@@ -93,8 +86,6 @@ export default function App() {
     const recentItems = useMemo(() => (isReady ? toItems(recentIds) : []), [isReady, recentIds, toItems]);
     const visibleRecentItems = recentItems.slice(0, columns);
 
-    // Головна: кожна секція — це та сама filterIds, але з типом секції поверх застосованих фільтрів.
-    // limit: з 110 тисяч фільмів на головній потрібні лише перші картки рядка.
     const homeSections = useMemo(() => {
         if (!isReady || activeView !== 'home') return [];
         return TYPE_OPTIONS.map((option) => ({
@@ -104,7 +95,6 @@ export default function App() {
         }));
     }, [isReady, activeView, catalog, applied, toItems]);
 
-    // Порожній каталог: підказуємо, в яких інших розділах за цими ж умовами щось є.
     const crossTypeHints = useMemo(() => {
         if (!isReady || activeView !== 'catalog' || results.error || results.ids.length > 0) return [];
         if (applied.type === null) return [];
@@ -122,11 +112,6 @@ export default function App() {
             ? describeSearchStrategy(results, applied.query)
             : '';
 
-    /* -------------------------------- ефекти ------------------------------- */
-
-    // Скільки карток вміщується в один рядок головної. Міряємо весь блок головної (а не секцію
-    // «Нещодавно переглянуті», яка може бути порожньою). isReady у залежностях: поки каталог
-    // вантажиться, блоку в DOM немає і ref порожній.
     useEffect(() => {
         const element = homeRef.current;
         if (!element) return undefined;
@@ -146,17 +131,14 @@ export default function App() {
         const observer = new ResizeObserver(updateCount);
         observer.observe(element);
         return () => observer.disconnect();
-    }, [activeView, isReady]);
+    }, [activeView, isReady, detailsItem]);
 
-    /* ------------------------------- обробники ------------------------------ */
-
-    // US-3: Apply / Enter — застосувати, закрити плашку, показати каталог.
     const handleApply = useCallback(
         (source) => {
             apply();
+            setDetailsItem(null);
             setIsFiltersOpen(false);
             setActiveView('catalog');
-            // кнопка Apply у плашці зникає з DOM — повертаємо фокус на «Фільтри», щоб він не загубився
             if (source === 'panel') requestAnimationFrame(() => filtersButtonRef.current?.focus());
         },
         [apply]
@@ -167,8 +149,8 @@ export default function App() {
         filtersButtonRef.current?.focus();
     }, []);
 
-    // BR-2: клік у лівому меню → тип підставляється у фільтри й одразу перемальовується каталог.
     const handleSelectType = (type) => {
+        setDetailsItem(null);
         selectType(type);
         setActiveView('catalog');
     };
@@ -176,25 +158,36 @@ export default function App() {
     const handleShowMore = () => setPage({ key: pageKey, count: visibleCount + PAGE_SIZE });
 
     const handleReset = () => {
+        setDetailsItem(null);
         reset();
         setActiveView('catalog');
     };
 
-    // Обробники стабільні (useCallback), інакше React.memo у MovieCard не спрацює.
     const handleToggleSave = useCallback((id) => {
         setWatchlistIds((prev) =>
             prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id]
         );
     }, []);
 
-    // Відкриття тайтлу (наведення на картку АБО клік по підказці пошуку).
-    // Поки повної картки (MovieDetails, US-4) немає, відкриваємо наявне превью.
-    const handleOpenItem = useCallback((item) => {
+    // Відкриття центрального превью (після 1.5 с наведення на десктопі або по 1-му тапу на тач-екрані)
+    const handlePreviewOpen = useCallback((item) => {
         setActivePreviewItem(item);
-        setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)]);
     }, []);
 
-    /* -------------------------------- рендер -------------------------------- */
+    // Відкриття повної сторінки тайтлу (клік по картці, 2-й тап, «Детальніше» в превью або підказка пошуку)
+    const handleOpenDetails = useCallback((item) => {
+        if (!item) return;
+        setActivePreviewItem(null);
+        setReturnView((prevView) => (detailsItem ? prevView : activeView));
+        setDetailsItem(item);
+        setRecentIds((prev) => [item.id, ...prev.filter((id) => id !== item.id)]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, [activeView, detailsItem]);
+
+    const handleBackFromDetails = useCallback(() => {
+        setDetailsItem(null);
+        setActiveView(returnView);
+    }, [returnView]);
 
     const renderCard = (item) => (
         <MovieCard
@@ -202,7 +195,8 @@ export default function App() {
             item={item}
             isSaved={watchlistSet.has(item.id)}
             onToggleSave={handleToggleSave}
-            onHoverOpen={handleOpenItem}
+            onPreviewOpen={handlePreviewOpen}
+            onSelectDetails={handleOpenDetails}
         />
     );
 
@@ -313,6 +307,15 @@ export default function App() {
                 onAction={reload}
             />
         );
+    } else if (detailsItem) {
+        content = (
+            <MovieDetails
+                item={detailsItem}
+                isSaved={watchlistSet.has(detailsItem.id)}
+                onBack={handleBackFromDetails}
+                onToggleSave={handleToggleSave}
+            />
+        );
     } else {
         content = activeView === 'home' ? renderHome() : renderCatalog();
     }
@@ -323,9 +326,15 @@ export default function App() {
                 activeView={activeView}
                 activeType={applied.type}
                 watchlistCount={watchlistIds.length}
-                onSelectHome={() => setActiveView('home')}
+                onSelectHome={() => {
+                    setDetailsItem(null);
+                    setActiveView('home');
+                }}
                 onSelectType={handleSelectType}
-                onSelectWatchlist={() => setActiveView('watchlist')}
+                onSelectWatchlist={() => {
+                    setDetailsItem(null);
+                    setActiveView('watchlist');
+                }}
             />
 
             <main className={styles.main}>
@@ -336,7 +345,7 @@ export default function App() {
                             onChange={setQuery}
                             onApply={handleApply}
                             onToggleFilters={() => setIsFiltersOpen((prev) => !prev)}
-                            onSelectSuggestion={handleOpenItem}
+                            onSelectSuggestion={handleOpenDetails}
                             catalog={isReady ? catalog : null}
                             isFiltersOpen={isFiltersOpen}
                             filtersPanelId={filtersPanelId}
@@ -357,16 +366,14 @@ export default function App() {
                         )}
                     </div>
 
-                    {/* live-регіон: допоміжні повідомлення читаються скрінрідером */}
                     <div className={styles.notices} role="status" aria-live="polite">
                         {notice && <p className={styles.notice}>{notice}</p>}
                         {searchNote && <p className={styles.notice}>{searchNote}</p>}
                     </div>
                 </header>
 
-                {/* Помилка рендеру в каталозі не валить застосунок; зміна фільтрів/розділу її скидає */}
                 <ErrorBoundary
-                    resetKeys={[applied, activeView, status]}
+                    resetKeys={[applied, activeView, detailsItem, status]}
                     fallback={({ reset: resetBoundary }) => (
                         <ErrorState
                             title="Не вдалося показати каталог"
@@ -385,6 +392,7 @@ export default function App() {
                 isSaved={activePreviewItem ? watchlistSet.has(activePreviewItem.id) : false}
                 onClose={() => setActivePreviewItem(null)}
                 onToggleSave={handleToggleSave}
+                onOpenDetails={handleOpenDetails}
             />
         </div>
     );
