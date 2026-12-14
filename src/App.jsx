@@ -16,11 +16,32 @@ import { safeFilterIds } from './search/query.js';
 import styles from './App.module.scss';
 
 const catalogLoader = createJsonLoader(`${import.meta.env.BASE_URL}data/catalog.json`);
+const WATCHLIST_STORAGE_KEY = 'watchill-watchlist';
 
 const formatCount = (value) => value.toLocaleString('uk-UA');
 
 const CARD_MIN_WIDTH = 215;
 const GRID_GAP = 16;
+
+function loadWatchlistIds() {
+    if (typeof window === 'undefined') return [];
+
+    try {
+        const storedIds = window.localStorage.getItem(WATCHLIST_STORAGE_KEY);
+        if (storedIds === null) return [];
+
+        const parsedIds = JSON.parse(storedIds);
+        if (!Array.isArray(parsedIds)) {
+            console.error('[watchlist] stored data is not an array');
+            return [];
+        }
+
+        return [...new Set(parsedIds.filter((id) => typeof id === 'string'))];
+    } catch (error) {
+        console.error('[watchlist] failed to load from localStorage', error);
+        return [];
+    }
+}
 
 function describeSearchStrategy({ strategy, effectiveQuery }, query) {
     if (!query) return '';
@@ -49,7 +70,7 @@ export default function App() {
     const [activeView, setActiveView] = useState('home'); // 'home' | 'catalog' | 'watchlist'
     const [detailsItem, setDetailsItem] = useState(null);
     const [returnView, setReturnView] = useState('home');
-    const [watchlistIds, setWatchlistIds] = useState([]);
+    const [watchlistIds, setWatchlistIds] = useState(loadWatchlistIds);
     const [recentIds, setRecentIds] = useState([]);
     const [activePreviewItem, setActivePreviewItem] = useState(null);
     const [columns, setColumns] = useState(4);
@@ -59,6 +80,14 @@ export default function App() {
     const homeRef = useRef(null);
     const filtersButtonRef = useRef(null);
     const filtersPanelId = useId();
+
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlistIds));
+        } catch (error) {
+            console.error('[watchlist] failed to save to localStorage', error);
+        }
+    }, [watchlistIds]);
 
     const results = useCatalogResults(applied, isReady && activeView === 'catalog' && !detailsItem ? catalog : null);
     const watchlistSet = useMemo(() => new Set(watchlistIds), [watchlistIds]);
