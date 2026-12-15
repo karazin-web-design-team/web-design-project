@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { formatRating } from '../../search/catalog.js';
+import { findPoster } from '../MovieCard/MovieCard.jsx';
 import { TYPE_LABELS } from '../../search/config.js';
 import styles from './MovieDetails.module.scss';
 
@@ -90,11 +92,20 @@ const KNOWN_KEYS = new Set([
 ]);
 
 export function MovieDetails({ item, isSaved, onBack, onToggleSave }) {
+    const [poster, setPoster] = useState('');
+
+    useEffect(() => {
+        let alive = true;
+        setPoster('');
+        if (item) findPoster(item).then((url) => alive && setPoster(url ? url.replace('/w342/', '/w500/') : ''));
+        return () => { alive = false; };
+    }, [item]);
+
     if (!item) return null;
 
     const ratingLabel = formatRating(item.rating);
     const typeLabel = TYPE_LABELS[item.type] ?? item.type;
-    const posterUrl = pickText(item, ['poster', 'posterUrl', 'image', 'img']);
+    const posterUrl = poster || pickText(item, ['poster', 'posterUrl', 'image', 'img']);
     const genresList = item.genres?.length ? item.genres : pickList(item, ['genres', 'genre']);
 
     const directors = pickList(item, ['director', 'directors', 'creator', 'creators']);

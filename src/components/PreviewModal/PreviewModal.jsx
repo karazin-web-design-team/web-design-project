@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { findPoster } from '../MovieCard/MovieCard.jsx';
 import { formatRating } from '../../search/catalog.js';
 import { TYPE_LABELS } from '../../search/config.js';
 import styles from './PreviewModal.module.scss';
@@ -14,6 +15,15 @@ function pickText(item, keys) {
 }
 
 export function PreviewModal({ item, isSaved, onClose, onToggleSave, onOpenDetails }) {
+    const [poster, setPoster] = useState('');
+
+    useEffect(() => {
+        let alive = true;
+        setPoster('');
+        if (item) findPoster(item).then((url) => alive && setPoster(url ? url.replace('/w342/', '/w500/') : ''));
+        return () => { alive = false; };
+    }, [item]);
+
     useEffect(() => {
         if (!item) return;
 
@@ -30,7 +40,7 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave, onOpenDetai
     if (!item) return null;
 
     const ratingLabel = formatRating(item.rating);
-    const posterUrl = pickText(item, ['poster', 'posterUrl', 'image', 'img']);
+    const posterUrl = poster || pickText(item, ['poster', 'posterUrl', 'image', 'img']);
     const logline = pickText(item, ['logline', 'tagline', 'shortDescription', 'overview', 'description']);
     const typeLabel = TYPE_LABELS[item.type] ?? item.type;
 
