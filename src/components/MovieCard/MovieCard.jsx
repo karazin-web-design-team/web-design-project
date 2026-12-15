@@ -4,6 +4,43 @@ import styles from './MovieCard.module.scss';
 
 const HOVER_OPEN_DELAY_MS = 1500;
 
+const TOKEN = import.meta.env.VITE_TMDB_READ_TOKEN;
+const posterCache = new Map();
+
+
+export function findPoster(item) {
+    const key = `${item.type}|${item.year}|${item.title}`;
+
+    if (!posterCache.has(key)) {
+        const kinds = item.type === 'series' ? ['tv'] : item.type === 'anime' ? ['tv', 'movie'] : ['movie'];
+
+        posterCache.set(key, (async () => {
+            for (const kind of kinds) {
+                for (const year of [item.year, null]) {
+                    const params = new URLSearchParams({ query: item.title });
+                    if (year) params.set(kind === 'movie' ? 'year' : 'first_air_date_year', year);
+
+                    const res = await fetch(`https://api.themoviedb.org/3/search/${kind}?${params}`, {
+                        headers: { Authorization: `Bearer ${TOKEN}` },
+                    });
+
+                    if (!res.ok) throw new Error(`TMDB: ${res.status}`);
+
+                    const path = (await res.json()).results?.find((r) => r.poster_path)?.poster_path;
+                    if (path) return `https://image.tmdb.org/t/p/w342${path}`;
+                }
+            }
+            return null;
+        })().catch((error) => {
+            console.error('Ошибка загрузки постера:', item.title, error);
+            posterCache.delete(key);
+            return '';
+        }));
+    }
+
+    return posterCache.get(key);
+}
+
 export const MovieCard = memo(function MovieCard({
     item,
     isSaved,
@@ -16,6 +53,18 @@ export const MovieCard = memo(function MovieCard({
     const [tappedOnce, setTappedOnce] = useState(false);
 
     const ratingLabel = formatRating(item.rating);
+    const [poster, setPoster] = useState(null);
+
+    useEffect(() => {
+        let alive = true;
+        setPoster(null);
+       console.log('TMDB TOKEN:', TOKEN ? 'есть' : 'ОТСУТСТВУЕТ');
+        if (TOKEN) findPoster(item).then((url) => {
+            console.log('POSTER RESULT:', item.title, url);
+            if (alive) setPoster(url);
+        });
+        return () => { alive = false; };
+    }, [item.id]);
 
     const clearHoverTimer = () => {
         if (hoverTimerRef.current !== null) {
@@ -86,8 +135,8 @@ export const MovieCard = memo(function MovieCard({
             onClick={handleCardClick}
         >
             <div className={styles.posterBox}>
-                {item.poster ? (
-                    <img src={item.poster} alt={item.title} className={styles.posterImg} />
+                {poster ? (
+                    <img src={poster} alt={item.title} className={styles.posterImg} />
                 ) : (
                     <>
                         <span className={styles.posterStub}>POSTER ЗАГЛУШКА</span>

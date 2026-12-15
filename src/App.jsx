@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { SearchBar } from './components/SearchBar/SearchBar';
-import { MovieCard } from './components/MovieCard/MovieCard';
+import { MovieCard, findPoster } from './components/MovieCard/MovieCard';
 import { PreviewModal } from './components/PreviewModal/PreviewModal';
 import { MovieDetails } from './components/MovieDetails/MovieDetails';
 import { FilterPanel } from './components/FilterPanel/FilterPanel.jsx';
@@ -92,6 +92,37 @@ export default function App() {
     const results = useCatalogResults(applied, isReady && activeView === 'catalog' && !detailsItem ? catalog : null);
     const watchlistSet = useMemo(() => new Set(watchlistIds), [watchlistIds]);
 
+    // id -> url постера | null (на TMDB постера немає) | '' (помилка запиту, показуємо із заглушкою)
+    const [posters, setPosters] = useState({});
+    const askedRef = useRef(new Set());
+
+    // Бере з items перші `need` тайтлів з постером, тайтли без постера пропускає (на їх місце йдуть наступні)
+    const pickWithPosters = useCallback(
+        (items, need) => {
+            const shown = [];
+            let blocked = false;
+            let budget = need + 8; // скільки тайтлів перевіряємо наперед
+            let i = 0;
+            for (; i < items.length && shown.length < need && budget > 0; i += 1) {
+                const item = items[i];
+                const poster = posters[item.id];
+                if (poster === null) continue;
+                budget -= 1;
+                if (poster === undefined) {
+                    blocked = true; // порядок не ламаємо: чекаємо відповіді TMDB
+                    if (!askedRef.current.has(item.id)) {
+                        askedRef.current.add(item.id);
+                        findPoster(item).then((url) => setPosters((prev) => ({ ...prev, [item.id]: url })));
+                    }
+                } else if (!blocked) {
+                    shown.push(item);
+                }
+            }
+            return { shown, hasMore: i < items.length };
+        },
+        [posters]
+    );
+
     const toItems = useCallback(
         (ids) => ids.map((id) => catalog?.byId.get(id)).filter(Boolean),
         [catalog]
@@ -107,22 +138,30 @@ export default function App() {
     }, [isReady, isWatchlist, watchlistIds, results.ids, catalog]);
 
     const totalCount = sourceIds.length;
-    const catalogItems = useMemo(
-        () => toItems(sourceIds.slice(0, visibleCount)),
-        [sourceIds, visibleCount, toItems]
+    const { shown: catalogItems, hasMore } = useMemo(
+        () =>
+            isWatchlist
+                ? { shown: toItems(sourceIds.slice(0, visibleCount)), hasMore: totalCount > visibleCount }
+                : pickWithPosters(toItems(sourceIds), visibleCount),
+        [isWatchlist, sourceIds, visibleCount, totalCount, toItems, pickWithPosters]
     );
 
     const recentItems = useMemo(() => (isReady ? toItems(recentIds) : []), [isReady, recentIds, toItems]);
     const visibleRecentItems = recentItems.slice(0, columns);
 
-    const homeSections = useMemo(() => {
+    const homePools = useMemo(() => {
         if (!isReady || activeView !== 'home') return [];
         return TYPE_OPTIONS.map((option) => ({
             type: option.id,
             title: option.label,
-            items: toItems(safeFilterIds({ ...applied, type: option.id }, catalog, HOME_ROW_LIMIT)),
+            items: toItems(safeFilterIds({ ...applied, type: option.id }, catalog, HOME_ROW_LIMIT * 8)),
         }));
     }, [isReady, activeView, catalog, applied, toItems]);
+
+    const homeSections = useMemo(
+        () => homePools.map((section) => ({ ...section, items: pickWithPosters(section.items, columns).shown })),
+        [homePools, columns, pickWithPosters]
+    );
 
     const crossTypeHints = useMemo(() => {
         if (!isReady || activeView !== 'catalog' || results.error || results.ids.length > 0) return [];
@@ -289,17 +328,14 @@ export default function App() {
                 />
             );
         } else {
-            const remaining = totalCount - catalogItems.length;
             body = (
                 <>
                     <div className={styles.catalogGrid}>{catalogItems.map(renderCard)}</div>
-                    {remaining > 0 && (
+                    {hasMore && (
                         <div className={styles.moreRow}>
-                            <p className={styles.moreInfo}>
-                                Показано {formatCount(catalogItems.length)} з {formatCount(totalCount)}
-                            </p>
+                            <p className={styles.moreInfo}>Показано {formatCount(catalogItems.length)}</p>
                             <button type="button" className={styles.moreBtn} onClick={handleShowMore}>
-                                Показати ще {formatCount(Math.min(PAGE_SIZE, remaining))}
+                                Показати ще
                             </button>
                         </div>
                     )}
@@ -311,7 +347,7 @@ export default function App() {
             <section className={styles.section} aria-label="Каталог">
                 <h2 className={styles.sectionTitle}>
                     {isWatchlist ? 'Мій список' : `Каталог: ${typeLabel}`}
-                    {!(results.error && !isWatchlist) && totalCount > 0 && (
+                    {isWatchlist && totalCount > 0 && (
                         <span className={styles.sectionCount}> · {formatCount(totalCount)}</span>
                     )}
                 </h2>
