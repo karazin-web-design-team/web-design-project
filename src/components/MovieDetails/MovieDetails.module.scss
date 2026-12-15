@@ -161,7 +161,7 @@
 
 .blockTitle {
   margin: 0px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--text-secondary);
@@ -172,6 +172,16 @@
   font-size: 14px;
   line-height: 1.6;
   color: var(--text-primary);
+}
+
+.overviewText {
+    font-size: 17px; 
+    line-height: 1.65;
+    margin-top: 16px;  
+}
+
+.overviewBlock {
+    margin-top: 8px;
 }
 
 .list {

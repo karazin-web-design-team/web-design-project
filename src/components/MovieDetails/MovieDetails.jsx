@@ -198,9 +198,9 @@ export function MovieDetails({ item, isSaved, onBack, onToggleSave }) {
 
                     {logline && <p className={styles.logline}>{logline}</p>}
 
-                    <section className={styles.block}>
+                    <section className={`${styles.block} ${styles.overviewBlock}`}>
                         <h2 className={styles.blockTitle}>Опис</h2>
-                        <p className={styles.text}>
+                        <p className={`${styles.text} ${styles.overviewText}`}>
                             {fullDescription || 'Опис відсутній.'}
                         </p>
                     </section>
