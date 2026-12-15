@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatRating } from '../../search/catalog.js';
 import { findPoster } from '../MovieCard/MovieCard.jsx';
+import { fetchOverview } from '../../services/tmdb.js';
 import { TYPE_LABELS } from '../../search/config.js';
 import styles from './MovieDetails.module.scss';
 
@@ -80,6 +81,7 @@ const KNOWN_KEYS = new Set([
     'fullDescription',
     'plot',
     'synopsis',
+    'overview',
     'director',
     'directors',
     'creator',
@@ -93,11 +95,28 @@ const KNOWN_KEYS = new Set([
 
 export function MovieDetails({ item, isSaved, onBack, onToggleSave }) {
     const [poster, setPoster] = useState('');
+    const [overview, setOverview] = useState('');
 
     useEffect(() => {
         let alive = true;
         setPoster('');
-        if (item) findPoster(item).then((url) => alive && setPoster(url ? url.replace('/w342/', '/w500/') : ''));
+        setOverview('');
+
+        if (!item) return () => { alive = false; };
+
+        findPoster(item).then((url) => {
+            if (alive) setPoster(url ? url.replace('/w342/', '/w500/') : '');
+        });
+
+        const hasLocalDescription = Boolean(
+            pickText(item, ['fullDescription', 'plot', 'synopsis', 'description', 'overview'])
+        );
+        if (!hasLocalDescription) {
+            fetchOverview(item).then((text) => {
+                if (alive && text) setOverview(text);
+            });
+        }
+
         return () => { alive = false; };
     }, [item]);
 
@@ -112,13 +131,14 @@ export function MovieDetails({ item, isSaved, onBack, onToggleSave }) {
     const cast = pickList(item, ['cast', 'actors', 'stars']);
     const awards = pickList(item, ['awards', 'award']);
 
-    const fullDescription = pickText(item, [
-        'fullDescription',
-        'plot',
-        'synopsis',
-        'description',
-        'overview',
-    ]);
+    const fullDescription =
+        pickText(item, [
+            'fullDescription',
+            'plot',
+            'synopsis',
+            'description',
+            'overview',
+        ]) || overview;
     const logline = pickText(item, ['logline', 'tagline', 'shortDescription']);
 
     const extraEntries = Object.entries(item)
@@ -178,12 +198,12 @@ export function MovieDetails({ item, isSaved, onBack, onToggleSave }) {
 
                     {logline && <p className={styles.logline}>{logline}</p>}
 
-                    {fullDescription && (
-                        <section className={styles.block}>
-                            <h2 className={styles.blockTitle}>Опис</h2>
-                            <p className={styles.text}>{fullDescription}</p>
-                        </section>
-                    )}
+                    <section className={styles.block}>
+                        <h2 className={styles.blockTitle}>Опис</h2>
+                        <p className={styles.text}>
+                            {fullDescription || 'Опис відсутній.'}
+                        </p>
+                    </section>
 
                     {directors.length > 0 && (
                         <section className={styles.block}>

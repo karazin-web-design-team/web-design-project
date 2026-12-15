@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { findPoster } from '../MovieCard/MovieCard.jsx';
+import { fetchOverview } from '../../services/tmdb.js';
 import { formatRating } from '../../search/catalog.js';
 import { TYPE_LABELS } from '../../search/config.js';
 import styles from './PreviewModal.module.scss';
@@ -16,11 +17,28 @@ function pickText(item, keys) {
 
 export function PreviewModal({ item, isSaved, onClose, onToggleSave, onOpenDetails }) {
     const [poster, setPoster] = useState('');
+    const [overview, setOverview] = useState('');
 
     useEffect(() => {
         let alive = true;
         setPoster('');
-        if (item) findPoster(item).then((url) => alive && setPoster(url ? url.replace('/w342/', '/w500/') : ''));
+        setOverview('');
+
+        if (!item) return () => { alive = false; };
+
+        findPoster(item).then((url) => {
+            if (alive) setPoster(url ? url.replace('/w342/', '/w500/') : '');
+        });
+
+        const hasLocalDescription = Boolean(
+            pickText(item, ['logline', 'tagline', 'shortDescription', 'overview', 'description'])
+        );
+        if (!hasLocalDescription) {
+            fetchOverview(item).then((text) => {
+                if (alive && text) setOverview(text);
+            });
+        }
+
         return () => { alive = false; };
     }, [item]);
 
@@ -41,7 +59,9 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave, onOpenDetai
 
     const ratingLabel = formatRating(item.rating);
     const posterUrl = poster || pickText(item, ['poster', 'posterUrl', 'image', 'img']);
-    const logline = pickText(item, ['logline', 'tagline', 'shortDescription', 'overview', 'description']);
+    const descriptionText =
+        pickText(item, ['logline', 'tagline', 'shortDescription', 'overview', 'description']) ||
+        overview;
     const typeLabel = TYPE_LABELS[item.type] ?? item.type;
 
     const handleDetailsClick = () => {
@@ -89,7 +109,17 @@ export function PreviewModal({ item, isSaved, onClose, onToggleSave, onOpenDetai
                         {typeLabel ? <span className={styles.typeTag}>{typeLabel}</span> : null}
                     </div>
 
-                    {logline && <p className={styles.description}>{logline}</p>}
+                    <p
+                        className={styles.description}
+                        style={{
+                            display: '-webkit-box',
+                            WebkitLineClamp: 5,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                        }}
+                    >
+                        {descriptionText || 'Опис відсутній.'}
+                    </p>
 
                     <div className={styles.actions}>
                         <button
