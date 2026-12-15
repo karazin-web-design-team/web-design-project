@@ -1,9 +1,10 @@
+import { getTmdbToken } from './tmdbToken.js'
+
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const overviewCache = new Map();
 
 function getReadToken() {
-    const token = import.meta.env.VITE_TMDB_READ_TOKEN;
-    return typeof token === 'string' ? token.trim() : '';
+    return getTmdbToken();
 }
 
 async function requestOverview(item, token, language) {

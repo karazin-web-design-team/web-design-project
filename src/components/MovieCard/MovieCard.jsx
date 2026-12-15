@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { formatRating } from '../../search/catalog.js';
 import styles from './MovieCard.module.scss';
+import { getTmdbToken } from '../../services/tmdbToken.js';
 
 const HOVER_OPEN_DELAY_MS = 1500;
 
-const TOKEN = import.meta.env.VITE_TMDB_READ_TOKEN;
+const TOKEN = getTmdbToken();
 const posterCache = new Map();
 
 
